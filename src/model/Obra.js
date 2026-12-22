@@ -1,5 +1,5 @@
 const db = require('../db/config');
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID } = require('crypto');
 
 module.exports = {
   async get() {
@@ -30,7 +30,7 @@ module.exports = {
          endereco_pdf, endereco_audio)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [
-        uuidv4(),
+        randomUUID(),
         o.nome,
         o.id_autor,
         o.id_genero_literario,

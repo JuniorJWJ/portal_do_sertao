@@ -1,5 +1,5 @@
 const db = require('../db/config');
-const { v4: uuidv4 } = require('uuid');
+const { randomUUID } = require('crypto');
 
 // Nunca expor o hash da senha fora do login.
 const PUBLIC_COLUMNS = `id, nome, profissao, biografia, email, endereco_foto,
@@ -26,7 +26,7 @@ module.exports = {
          genero, cor_de_pele, id_cidade, password, adm, aprovado)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, 0)`,
       [
-        uuidv4(),
+        randomUUID(),
         a.nome,
         a.profissao,
         a.biografia,

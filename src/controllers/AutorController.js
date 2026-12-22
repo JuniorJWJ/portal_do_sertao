@@ -10,6 +10,9 @@ const MIN_PASSWORD = 8;
 const fail = (res, status, mensagem) =>
   res.status(status).json({ erro: true, mensagem });
 
+// Corpo JSON pode trazer objetos/arrays onde se espera texto: bcrypt lança.
+const isText = (v) => typeof v === 'string';
+
 const isOwnerOrAdmin = (user, autorId) =>
   Boolean(user) && (user.adm === 1 || user.id === autorId);
 
@@ -36,7 +39,7 @@ module.exports = {
       'cor_de_pele',
       'password',
     ];
-    if (required.some((k) => !String(b[k] || '').trim()) || !req.file) {
+    if (required.some((k) => !isText(b[k]) || !b[k].trim()) || !req.file) {
       return fail(res, 400, 'Preencha todos os dados para completar o cadastro.');
     }
 
@@ -133,9 +136,11 @@ module.exports = {
 
   async log_user(req, res) {
     const { email, password } = req.body;
-    if (!email || !password) return fail(res, 400, 'Preencha todos os campos!');
+    if (!isText(email) || !isText(password) || !email || !password) {
+      return fail(res, 400, 'Preencha todos os campos!');
+    }
 
-    const [user] = await Autor.show_email(String(email).trim());
+    const [user] = await Autor.show_email(email.trim());
     const ok = user && (await bcrypt.compare(password, user.password));
     if (!ok) return fail(res, 401, 'Usuário ou senha incorreta!');
     if (user.aprovado !== 1) {

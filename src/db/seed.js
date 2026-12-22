@@ -492,8 +492,13 @@ async function normalizeBrokenObraFiles(client) {
 }
 
 async function seed() {
+  // Dados de demonstração com senha conhecida: nunca em produção.
+  if (process.env.NODE_ENV === 'production' && !process.env.SEED_ALLOW) {
+    console.error('Seed bloqueado em produção (defina SEED_ALLOW=1 para forçar).');
+    process.exit(1);
+  }
   const client = await db.connect();
-  const password = '123456';
+  const password = process.env.SEED_PASSWORD || '123456';
 
   try {
     ensureUploadsDir();
@@ -520,8 +525,8 @@ async function seed() {
     await client.query('COMMIT');
 
     console.log('Seed concluído com sucesso.');
-    console.log('Login admin: admin@portal.local / 123456');
-    console.log('Login autor: maria@portal.local / 123456');
+    console.log(`Login admin: admin@portal.local / ${password}`);
+    console.log(`Login autor: maria@portal.local / ${password}`);
     console.log(`Arquivos locais gerados em: ${uploadsDir}`);
   } catch (error) {
     await client.query('ROLLBACK');
