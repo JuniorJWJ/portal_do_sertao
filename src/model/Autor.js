@@ -75,15 +75,6 @@ module.exports = {
     return rows;
   },
 
-  async show_cidade(idCidade) {
-    const { rows } = await db.query(
-      `SELECT ${PUBLIC_COLUMNS} FROM autor
-       WHERE id_cidade = $1 AND aprovado = 1 ORDER BY nome`,
-      [idCidade],
-    );
-    return rows;
-  },
-
   /** Inclui o hash da senha: uso exclusivo do login e da checagem de duplicidade. */
   async show_email(email) {
     const { rows } = await db.query(

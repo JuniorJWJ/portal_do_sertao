@@ -7,7 +7,6 @@ const { randomUUID } = require('crypto');
 
 process.env.TOKEN_JWT = process.env.TOKEN_JWT || 'stub-secret';
 process.env.APP_API_URL = process.env.APP_API_URL || 'http://localhost:3000';
-process.env.STORAGE_TYPE = 'local';
 process.env.PORT = process.env.PORT || '3000';
 
 const API = process.env.APP_API_URL;
@@ -51,8 +50,6 @@ stub('model/Autor.js', {
   get: async () => autores.filter((a) => a.aprovado === 1).map(pub),
   get_all: async () => autores.map(pub),
   show: async (id) => byId(autores, id).map(pub),
-  show_cidade: async (id) =>
-    autores.filter((a) => a.aprovado === 1 && String(a.id_cidade) === String(id)).map(pub),
   show_email: async (email) =>
     autores
       .filter((a) => a.email.toLowerCase() === email.toLowerCase())
@@ -67,10 +64,7 @@ stub('model/Autor.js', {
 stub('model/Obra.js', {
   get: async () => obras.filter((o) => o.aprovado === 1),
   getAll: async () => obras,
-  get_home: async () => obras.filter((o) => o.aprovado === 1).slice(0, 5),
   show: async (id) => byId(obras, id),
-  show_genero: async (id) =>
-    obras.filter((o) => o.aprovado === 1 && String(o.id_genero_literario) === String(id)),
   show_autor: async (id, all) =>
     obras.filter((o) => o.id_autor === id && (all || o.aprovado === 1)),
   create: async (o) => {
@@ -83,5 +77,7 @@ stub('model/Obra.js', {
 stub('model/Cidade.js', { get: async () => cidades, show: async (id) => byId(cidades, id) });
 stub('model/GeneroLiterario.js', { get: async () => generos, show: async (id) => byId(generos, id) });
 
-require('../src/server');
+const port = Number(process.env.PORT || 3000);
+require('../src/server').listen(port);
+console.log(`API stub (sem banco) em http://localhost:${port}.`);
 console.log('API stub (sem banco) pronta. Logins: admin@portal.local | maria@portal.local / 123456');

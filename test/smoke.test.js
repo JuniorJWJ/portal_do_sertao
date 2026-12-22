@@ -9,7 +9,6 @@ const bcrypt = require('bcryptjs');
 process.env.TOKEN_JWT = 'segredo-de-teste';
 process.env.PORT = '0';
 process.env.APP_API_URL = 'http://api.test';
-process.env.STORAGE_TYPE = 'local';
 
 const ADMIN = { id: 'a1', nome: 'Admin', adm: 1, aprovado: 1, email: 'admin@t.io' };
 const AUTOR = { id: 'u1', nome: 'Maria', adm: 0, aprovado: 1, email: 'maria@t.io' };
@@ -32,7 +31,6 @@ stub('model/Autor.js', {
   show: async (id) => autores.filter((a) => a.id === id),
   show_email: async (email) =>
     autores.filter((a) => a.email === email).map((a) => ({ ...a, password: HASH })),
-  show_cidade: async () => [],
 });
 stub('model/Obra.js', {
   get: async () => obras.filter((o) => o.aprovado === 1),
@@ -130,4 +128,12 @@ test('cadastro incompleto e rota inexistente respondem JSON', async () => {
   const missing = await api('GET', '/nao-existe');
   assert.equal(missing.status, 404);
   assert.equal(missing.data.erro, true);
+});
+
+test('regras novas: senha não-string 400, autor com obras não é excluído', async () => {
+  const login = await api('POST', '/autor/log', { body: { email: 'maria@t.io', password: { a: 1 } } });
+  assert.equal(login.status, 400);
+
+  const del = await api('DELETE', '/autor/delete/u1', { auth: ADMIN });
+  assert.equal(del.status, 409);
 });

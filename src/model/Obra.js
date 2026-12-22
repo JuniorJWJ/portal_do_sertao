@@ -14,16 +14,6 @@ module.exports = {
     return rows;
   },
 
-  async get_home() {
-    const { rows } = await db.query(
-      `SELECT o.nome, o.id, o.id_genero_literario, o.endereco_pdf, a.nome AS autor
-       FROM obra o JOIN autor a ON o.id_autor = a.id
-       WHERE o.aprovado = 1
-       ORDER BY o.nome LIMIT 5`,
-    );
-    return rows;
-  },
-
   async create(o) {
     await db.query(
       `INSERT INTO obra (id, nome, id_autor, id_genero_literario, endereco_video,
@@ -70,14 +60,6 @@ module.exports = {
 
   async show(id) {
     const { rows } = await db.query('SELECT * FROM obra WHERE id = $1', [id]);
-    return rows;
-  },
-
-  async show_genero(idGenero) {
-    const { rows } = await db.query(
-      'SELECT * FROM obra WHERE id_genero_literario = $1 AND aprovado = 1 ORDER BY nome',
-      [idGenero],
-    );
     return rows;
   },
 

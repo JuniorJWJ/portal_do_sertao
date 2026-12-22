@@ -11,6 +11,10 @@ function parseAllowedOrigins() {
 const allowedOrigins = parseAllowedOrigins();
 const isProduction = process.env.NODE_ENV === 'production';
 
+if (isProduction && allowedOrigins.length === 0) {
+  throw new Error('CORS_ORIGINS é obrigatório em produção (ex.: https://seu-dominio).');
+}
+
 module.exports = cors({
   origin(origin, callback) {
     if (!origin) {

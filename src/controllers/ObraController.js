@@ -30,7 +30,9 @@ module.exports = {
     let idAutor = req.user.id;
     if (req.user.adm === 1 && b.select_autor) {
       const [alvo] = await Autor.show(b.select_autor);
-      if (!alvo) return fail(res, 404, 'Autor selecionado não encontrado.');
+      if (!alvo || alvo.aprovado !== 1) {
+        return fail(res, 400, 'Selecione um autor aprovado.');
+      }
       idAutor = alvo.id;
     }
 
@@ -69,10 +71,20 @@ module.exports = {
     const pdf = first(req.files, 'file');
     const audio = first(req.files, 'audioFile');
 
+    // Admin pode transferir a obra, mas só para autor aprovado.
+    let idAutor = atual.id_autor;
+    if (isAdmin && b.select_autor && b.select_autor !== atual.id_autor) {
+      const [alvo] = await Autor.show(b.select_autor);
+      if (!alvo || alvo.aprovado !== 1) {
+        return fail(res, 400, 'Selecione um autor aprovado.');
+      }
+      idAutor = alvo.id;
+    }
+
     await Obra.update(
       {
         nome: (b.nome || atual.nome).trim(),
-        id_autor: isAdmin && b.select_autor ? b.select_autor : atual.id_autor,
+        id_autor: idAutor,
         id_genero_literario:
           b.select_genero_literario || atual.id_genero_literario,
         endereco_pdf: pdf ? fileUrl(pdf, 'pdf') : atual.endereco_pdf,
@@ -104,10 +116,6 @@ module.exports = {
       return fail(res, 404, 'Nenhuma obra encontrada!');
     }
     return res.json({ erro: false, obra: [obra] });
-  },
-
-  async show_genero(req, res) {
-    return res.json({ erro: false, obra: await Obra.show_genero(req.params.id) });
   },
 
   /** Dono e admin veem também as obras pendentes. */

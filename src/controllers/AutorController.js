@@ -1,5 +1,5 @@
 const Autor = require('../model/Autor');
-const Cidade = require('../model/Cidade');
+const Obra = require('../model/Obra');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { fileUrl } = require('../config/multer');
@@ -18,13 +18,11 @@ const isOwnerOrAdmin = (user, autorId) =>
 
 module.exports = {
   async get(req, res) {
-    const [autor, cidade] = await Promise.all([Autor.get(), Cidade.get()]);
-    return res.json({ autor, cidade });
+    return res.json({ autor: await Autor.get() });
   },
 
   async get_all(req, res) {
-    const [autor, cidade] = await Promise.all([Autor.get_all(), Cidade.get()]);
-    return res.json({ autor, cidade });
+    return res.json({ autor: await Autor.get_all() });
   },
 
   async create(req, res) {
@@ -60,7 +58,7 @@ module.exports = {
       id_cidade: b.id_cidade,
       genero: b.genero,
       cor_de_pele: b.cor_de_pele,
-      password: await bcrypt.hash(b.password, 8),
+      password: await bcrypt.hash(b.password, 12),
       endereco_foto: fileUrl(req.file, 'images'),
     });
     return res.status(201).json({ mensagem: 'Autor registrado com sucesso!' });
@@ -71,6 +69,9 @@ module.exports = {
     if (!autor) return fail(res, 404, 'Nenhum autor encontrado para deletar!');
     if (autor.id === req.user.id) {
       return fail(res, 400, 'Você não pode excluir a própria conta.');
+    }
+    if ((await Obra.show_autor(autor.id, true)).length > 0) {
+      return fail(res, 409, 'Este autor possui obras. Exclua as obras antes.');
     }
 
     await Autor.delete(autor.id);
@@ -97,8 +98,8 @@ module.exports = {
     await Autor.update(
       {
         nome: (b.nome || atual.nome).trim(),
-        profissao: (b.profissao || atual.profissao || '').trim(),
-        biografia: (b.biografia || atual.biografia || '').trim(),
+        profissao: (b.profissao ?? atual.profissao ?? '').trim(),
+        biografia: (b.biografia ?? atual.biografia ?? '').trim(),
         email,
         id_cidade: b.id_cidade || atual.id_cidade,
         genero: b.genero || atual.genero,
@@ -127,11 +128,6 @@ module.exports = {
       return fail(res, 404, 'Nenhum autor encontrado!');
     }
     return res.json({ erro: false, autor: [autor] });
-  },
-
-  async show_cidade(req, res) {
-    const autor = await Autor.show_cidade(req.params.id);
-    return res.json({ erro: false, autor });
   },
 
   async log_user(req, res) {
