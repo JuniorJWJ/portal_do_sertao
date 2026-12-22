@@ -1,37 +1,55 @@
-// require('./db/init.js');
+require('dotenv').config();
 
 const express = require('express');
-const server = express();
-const route = require('./route');
-const path = require('path');
+const multer = require('multer');
 const { resolve } = require('path');
-const corsMiddleware = require('.././middlewares/cors.js');
+const route = require('./route');
+const corsMiddleware = require('../middlewares/cors.js');
 
-// const corsOptions = {
-//   origin: ['http://localhost:8080', 'https://portal-do-sertao.onrender.com', 'https://front-portal-do-sertao-git-main-juniorjwjs-projects.vercel.app'], // Adicione todas as origens permitidas aqui
-//   optionsSuccessStatus: 200, // para navegadores antigos
-// };
-
-// server.use(cors(corsOptions));
+const server = express();
+const uploadsDir = resolve(__dirname, '..', 'tmp', 'uploads');
 
 server.disable('x-powered-by');
 server.use(corsMiddleware);
-server.set('view engine', 'ejs');
-server.use(express.static('public'));
-server.set('views', path.join(__dirname, 'views'));
 server.use(express.urlencoded({ extended: true, limit: '1mb' }));
-server.use(
-  '/images',
-  express.static(resolve(__dirname, '..', 'tmp', 'uploads')),
-);
-server.use('/pdf', express.static(resolve(__dirname, '..', 'tmp', 'uploads')));
-server.use(
-  '/audios',
-  express.static(resolve(__dirname, '..', 'tmp', 'uploads')),
-);
 server.use(express.json({ limit: '1mb' }));
 
+// Arquivos enviados nunca são executados pelo navegador (sem sniffing de HTML).
+const staticOpts = {
+  setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
+};
+server.use('/images', express.static(uploadsDir, staticOpts));
+server.use('/pdf', express.static(uploadsDir, staticOpts));
+server.use('/audios', express.static(uploadsDir, staticOpts));
+
 server.use(route);
+
+server.use((req, res) => {
+  res.status(404).json({ erro: true, mensagem: 'Rota não encontrada.' });
+});
+
+// Resposta JSON uniforme para qualquer erro (multer, CORS, banco, etc.).
+// eslint-disable-next-line no-unused-vars
+server.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    const mensagem =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Arquivo muito grande. O limite é 15 MB.'
+        : 'Falha no envio do arquivo.';
+    return res.status(400).json({ erro: true, mensagem });
+  }
+  if (err.status) {
+    return res.status(err.status).json({ erro: true, mensagem: err.message });
+  }
+  if (err.message === 'Origem não permitida pelo CORS.') {
+    return res.status(403).json({ erro: true, mensagem: err.message });
+  }
+
+  console.error(err);
+  return res
+    .status(500)
+    .json({ erro: true, mensagem: 'Erro interno do servidor.' });
+});
 
 const port = Number(process.env.PORT || 3000);
 
@@ -46,6 +64,7 @@ listener.on('error', (error) => {
     );
     process.exit(1);
   }
-
   throw error;
 });
+
+module.exports = server;

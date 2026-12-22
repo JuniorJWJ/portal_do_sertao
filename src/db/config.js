@@ -1,32 +1,14 @@
-require('dotenv').config(); // Certifique-se de instalar o pacote dotenv
+require('dotenv').config();
 const { Pool } = require('pg');
 
-// const pool = new Pool({
-//   connectionString: process.env.DATABASE_URL, // Use variável de ambiente para a URL de conexão
-//   ssl: {
-//     rejectUnauthorized: true,
-//   },
-// });
+// Pool único compartilhado por todos os models.
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: false,
+  ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false,
 });
 
-pool.connect((err, client, release) => {
-  if (err) {
-    console.error('Error acquiring client', err.stack);
-    return;
-  }
-
-  client.query('SELECT now()', (err, result) => {
-    release();
-    if (err) {
-      console.error('Error executing query', err.stack);
-      return;
-    }
-    console.log(result.rows);
-  });
+pool.on('error', (err) => {
+  console.error('Erro inesperado no pool do PostgreSQL:', err.message);
 });
 
-// Opcionalmente, exporte a função query para uso em outros lugares
 module.exports = pool;

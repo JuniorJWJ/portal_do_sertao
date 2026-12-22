@@ -2,523 +2,161 @@ const Autor = require('../model/Autor');
 const Cidade = require('../model/Cidade');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const appApiUrl = (process.env.APP_API_URL || '').replace(/\/$/, '');
+const { fileUrl } = require('../config/multer');
 
-function getBearerToken(req) {
-  const authHeader = req.headers.authorization || '';
-  const [scheme, token] = authHeader.split(' ');
-  if (scheme !== 'Bearer' || !token) {
-    return null;
-  }
-  return token;
-}
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD = 8;
+
+const fail = (res, status, mensagem) =>
+  res.status(status).json({ erro: true, mensagem });
+
+const isOwnerOrAdmin = (user, autorId) =>
+  Boolean(user) && (user.adm === 1 || user.id === autorId);
 
 module.exports = {
   async get(req, res) {
-    const autor = await Autor.get();
-    const cidade = await Cidade.get();
-    return res.json({ autor: autor, cidade: cidade });
+    const [autor, cidade] = await Promise.all([Autor.get(), Cidade.get()]);
+    return res.json({ autor, cidade });
   },
 
   async get_all(req, res) {
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
-    }
-
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      if (decodedToken.adm !== 1) {
-        return res.status(403).json({
-          error: true,
-          message: 'Acesso restrito a administradores.',
-        });
-      }
-
-      const autor = await Autor.get_all();
-      const cidade = await Cidade.get();
-      return res.json({ autor: autor, cidade: cidade });
-    } catch (error) {
-      return res.status(401).json({
-        error: true,
-        message: 'Token inválido!',
-      });
-    }
+    const [autor, cidade] = await Promise.all([Autor.get_all(), Cidade.get()]);
+    return res.json({ autor, cidade });
   },
 
   async create(req, res) {
-    if (
-      !req.body.nome ||
-      !req.body.profissao ||
-      !req.body.biografia ||
-      !req.body.email ||
-      !req.body.id_cidade ||
-      !req.body.genero ||
-      !req.body.cor_de_pele ||
-      !req.body.password ||
-      !req.file
-    ) {
-      return res
-        .status(400)
-        .json({ msg: 'Preencha todos os dados para completar o cadastro' });
+    const b = req.body;
+    const required = [
+      'nome',
+      'profissao',
+      'biografia',
+      'email',
+      'id_cidade',
+      'genero',
+      'cor_de_pele',
+      'password',
+    ];
+    if (required.some((k) => !String(b[k] || '').trim()) || !req.file) {
+      return fail(res, 400, 'Preencha todos os dados para completar o cadastro.');
     }
 
-    const hashedPassword = await bcrypt.hash(req.body.password, 8);
-
-    let fotoUrl = '';
-    if (req.file) {
-      if (process.env.STORAGE_TYPE === 's3') {
-        fotoUrl = req.file.location;
-      } else {
-        fotoUrl = `${appApiUrl}/images/${req.file.filename}`;
-      }
+    const email = b.email.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) return fail(res, 400, 'E-mail inválido.');
+    if (b.password.length < MIN_PASSWORD) {
+      return fail(res, 400, `A senha deve ter ao menos ${MIN_PASSWORD} caracteres.`);
+    }
+    if ((await Autor.show_email(email)).length > 0) {
+      return fail(res, 409, 'Já existe um autor com esse e-mail!');
     }
 
-    const autor = {
-      nome: req.body.nome,
-      profissao: req.body.profissao,
-      biografia: req.body.biografia,
-      email: req.body.email,
-      id_cidade: req.body.id_cidade,
-      genero: req.body.genero,
-      cor_de_pele: req.body.cor_de_pele,
-      password: hashedPassword,
-      endereco_foto: fotoUrl,
-    };
-
-    const existAutor = await Autor.show_email(autor.email);
-    if (existAutor.length > 0) {
-      return res.status(409).json({
-        erro: true,
-        mensagem: 'J? existe um autor com esse e-mail!',
-      });
-    }
-
-    try {
-      await Autor.create(autor);
-      res.status(201).json({ msg: 'Autor registrado com sucesso!' });
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({ msg: 'Erro ao registrar o autor no sistema!' });
-    }
+    await Autor.create({
+      nome: b.nome.trim(),
+      profissao: b.profissao.trim(),
+      biografia: b.biografia.trim(),
+      email,
+      id_cidade: b.id_cidade,
+      genero: b.genero,
+      cor_de_pele: b.cor_de_pele,
+      password: await bcrypt.hash(b.password, 8),
+      endereco_foto: fileUrl(req.file, 'images'),
+    });
+    return res.status(201).json({ mensagem: 'Autor registrado com sucesso!' });
   },
+
   async delete(req, res) {
-    const autorId = req.params.id;
-
-    if (!autorId) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
+    const [autor] = await Autor.show(req.params.id);
+    if (!autor) return fail(res, 404, 'Nenhum autor encontrado para deletar!');
+    if (autor.id === req.user.id) {
+      return fail(res, 400, 'Você não pode excluir a própria conta.');
     }
 
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
-    }
-
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      const authenticatedAutorId = decodedToken.id;
-
-      const autorToDelete = await Autor.show(autorId);
-      const authenticatedAutor = await Autor.show(authenticatedAutorId);
-
-      if (autorToDelete.length === 0) {
-        return res.status(404).json({
-          error: true,
-          message: 'Nenhum autor encontrado para deletar!',
-        });
-      }
-
-      if (authenticatedAutor.length === 0) {
-        return res.status(404).json({
-          error: true,
-          message: 'Nenhum autor autenticado encontrado!',
-        });
-      }
-
-      if (authenticatedAutor[0].adm === 1) {
-        await Autor.delete(autorId);
-        return res.status(200).json({ msg: 'Autor deletado com sucesso' });
-      }
-
-      return res.status(403).json({
-        error: true,
-        message: 'Você não tem permissão para deletar esse autor.',
-      });
-    } catch (error) {
-      console.error('Erro ao processar a solicitação:', error);
-
-      if (error instanceof jwt.JsonWebTokenError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token inválido!' });
-      }
-      if (error instanceof jwt.TokenExpiredError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token expirado!' });
-      }
-
-      return res
-        .status(500)
-        .json({ msg: 'Falha ao processar a solicitação' });
-    }
+    await Autor.delete(autor.id);
+    return res.json({ mensagem: 'Autor deletado com sucesso' });
   },
 
   async update(req, res) {
-    const autorId = req.params.id;
-
-    if (!autorId) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
+    const [atual] = await Autor.show(req.params.id);
+    if (!atual) return fail(res, 404, 'Autor a ser atualizado não encontrado!');
+    if (!isOwnerOrAdmin(req.user, atual.id)) {
+      return fail(res, 403, 'Você não tem permissão para atualizar este autor.');
     }
 
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
+    const b = req.body;
+    const email = (b.email || atual.email).trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) return fail(res, 400, 'E-mail inválido.');
+    if (email !== atual.email.toLowerCase()) {
+      const [outro] = await Autor.show_email(email);
+      if (outro && outro.id !== atual.id) {
+        return fail(res, 409, 'Já existe um autor com esse e-mail!');
+      }
     }
 
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      const authenticatedAutorId = decodedToken.id;
-
-      const [authenticatedAutor] = await Autor.show(authenticatedAutorId);
-      const [autorToUpdate] = await Autor.show(autorId);
-
-      if (!autorToUpdate) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Autor a ser atualizado não encontrado!',
-        });
-      }
-
-      if (!authenticatedAutor) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Autor autenticado não encontrado!',
-        });
-      }
-
-      if (
-        authenticatedAutor.id !== autorToUpdate.id &&
-        authenticatedAutor.adm !== 1
-      ) {
-        return res.status(403).json({
-          error: true,
-          message: 'Você não tem permissão para atualizar este autor.',
-        });
-      }
-
-      let fotoUrl = '';
-      if (req.file) {
-        fotoUrl =
-          process.env.STORAGE_TYPE === 's3'
-            ? req.file.location
-            : `${appApiUrl}/images/${req.file.filename}`;
-      }
-
-      const updatedAutor = {
-        nome: req.body.nome || autorToUpdate.nome,
-        profissao: req.body.profissao || autorToUpdate.profissao,
-        biografia: req.body.biografia || autorToUpdate.biografia,
-        email: req.body.email || autorToUpdate.email,
-        id_cidade: req.body.id_cidade || autorToUpdate.id_cidade,
-        genero: req.body.genero || autorToUpdate.genero,
-        cor_de_pele: req.body.cor_de_pele || autorToUpdate.cor_de_pele,
-        endereco_foto: req.file ? fotoUrl : autorToUpdate.endereco_foto,
-      };
-
-      await Autor.update(updatedAutor, autorId);
-      return res.status(200).json({ msg: 'Autor atualizado com sucesso!' });
-    } catch (error) {
-      console.error('Erro no processo de atualização:', error);
-
-      if (error instanceof jwt.JsonWebTokenError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token inválido!' });
-      }
-      if (error instanceof jwt.TokenExpiredError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token expirado!' });
-      }
-
-      return res.status(500).json({
-        error: true,
-        message: 'Erro interno no servidor ao processar a atualização',
-      });
-    }
+    await Autor.update(
+      {
+        nome: (b.nome || atual.nome).trim(),
+        profissao: (b.profissao || atual.profissao || '').trim(),
+        biografia: (b.biografia || atual.biografia || '').trim(),
+        email,
+        id_cidade: b.id_cidade || atual.id_cidade,
+        genero: b.genero || atual.genero,
+        cor_de_pele: b.cor_de_pele || atual.cor_de_pele,
+        endereco_foto: req.file
+          ? fileUrl(req.file, 'images')
+          : atual.endereco_foto,
+      },
+      atual.id,
+    );
+    return res.json({ mensagem: 'Autor atualizado com sucesso!' });
   },
+
   async approv(req, res) {
-    const autorId = req.params.id;
+    const [autor] = await Autor.show(req.params.id);
+    if (!autor) return fail(res, 404, 'Nenhum autor encontrado para aprovação!');
 
-    if (!autorId) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
-    }
-
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
-    }
-
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      const authenticatedAutorId = decodedToken.id;
-
-      const [authenticatedAutor] = await Autor.show(authenticatedAutorId);
-      const [autorToApprov] = await Autor.show(autorId);
-
-      if (!autorToApprov) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Nenhum autor encontrado para aprovação!',
-        });
-      }
-
-      if (!authenticatedAutor) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Autor autenticado não encontrado!',
-        });
-      }
-
-      if (authenticatedAutor.adm !== 1) {
-        return res.status(403).json({
-          error: true,
-          message: 'Apenas administradores podem aprovar autores!',
-        });
-      }
-
-      await Autor.approv(autorId);
-      return res.status(200).json({ msg: 'Autor aprovado com sucesso!' });
-    } catch (error) {
-      console.error('Erro no processo de aprovação:', error);
-
-      if (error instanceof jwt.JsonWebTokenError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token inválido!' });
-      }
-      if (error instanceof jwt.TokenExpiredError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token expirado!' });
-      }
-
-      return res.status(500).json({
-        error: true,
-        message: 'Erro interno no servidor ao processar a aprovação',
-      });
-    }
+    await Autor.approv(autor.id);
+    return res.json({ mensagem: 'Autor aprovado com sucesso!' });
   },
+
+  /** Público para autores aprovados; pendentes só para o próprio ou admin. */
   async show(req, res) {
-    const autorID = req.params.id;
-    if (autorID === '' || autorID == undefined) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
+    const [autor] = await Autor.show(req.params.id);
+    if (!autor || (autor.aprovado !== 1 && !isOwnerOrAdmin(req.user, autor.id))) {
+      return fail(res, 404, 'Nenhum autor encontrado!');
     }
-    try {
-      const autor = await Autor.show(autorID);
-      // console.log(autor);
-
-      if (autor.length == 0) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Nenhum autor encontrado!',
-        });
-      }
-
-      if (autor) {
-        return res.status(200).json({
-          erro: false,
-          autor,
-        });
-      }
-    } catch (error) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Erro ao buscar autor!',
-      });
-    }
+    return res.json({ erro: false, autor: [autor] });
   },
+
   async show_cidade(req, res) {
-    const autorCidade = req.params.id;
-    if (autorCidade === '' || autorCidade == undefined) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
-    }
-    try {
-      const autor = await Autor.show_cidade(autorCidade);
-      // console.log(autor);
-
-      if (autor.length == 0) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Nenhum autor encontrado!',
-        });
-      }
-
-      if (autor) {
-        return res.status(200).json({
-          erro: false,
-          autor,
-        });
-      }
-    } catch (error) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Erro ao buscar autor!',
-      });
-    }
+    const autor = await Autor.show_cidade(req.params.id);
+    return res.json({ erro: false, autor });
   },
+
   async log_user(req, res) {
     const { email, password } = req.body;
+    if (!email || !password) return fail(res, 400, 'Preencha todos os campos!');
 
-    if (!email || !password) {
-      return res
-        .status(400)
-        .json({ error: true, message: 'Preencha todos os campos!' });
+    const [user] = await Autor.show_email(String(email).trim());
+    const ok = user && (await bcrypt.compare(password, user.password));
+    if (!ok) return fail(res, 401, 'Usuário ou senha incorreta!');
+    if (user.aprovado !== 1) {
+      return fail(res, 403, 'Esse usuário ainda não foi aprovado.');
     }
 
-    try {
-      const user = await Autor.show_email(email);
-      if (!user || user.length === 0) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Erro: Usuário ou senha incorreta!',
-        });
-      }
-
-      if (user[0].aprovado == 0) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Erro: Esse usuário ainda não foi aprovado.',
-        });
-      }
-
-      if (!(await bcrypt.compare(password, user[0].password))) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Erro: Usuário ou senha incorreta!',
-        });
-      }
-
-      const jwtSecret = process.env.TOKEN_JWT;
-      if (!jwtSecret) {
-        return res.status(500).json({
-          erro: true,
-          mensagem: 'Erro de configuração do servidor.',
-        });
-      }
-
-      const token = jwt.sign(
-        { id: user[0].id, adm: user[0].adm },
-        jwtSecret,
-        { expiresIn: '30m' },
-      );
-
-      return res.json({
-        erro: false,
-        mensagem: 'Login realizado com sucesso!',
-        token,
-        id: user[0].id,
-        adm: user[0].adm,
-      });
-    } catch (error) {
-      return res.status(500).json({
-        erro: true,
-        mensagem: 'Erro ao processar login!',
-      });
-    }
+    const token = jwt.sign(
+      { id: user.id, adm: user.adm, nome: user.nome },
+      process.env.TOKEN_JWT,
+      { expiresIn: '8h' },
+    );
+    return res.json({
+      erro: false,
+      mensagem: 'Login realizado com sucesso!',
+      token,
+      id: user.id,
+      adm: user.adm,
+    });
   },
+
   async profile(req, res) {
-    const autorId = req.userId;
-
-    if (!autorId) {
-      return res
-        .status(401)
-        .json({ erro: true, mensagem: 'Token não fornecido!' });
-    }
-
-    try {
-      const autor = await Autor.show(autorId);
-
-      if (autor.length === 0) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Nenhum autor encontrado!',
-        });
-      }
-
-      return res.status(200).json({
-        erro: false,
-        autor: autor[0],
-      });
-    } catch (error) {
-      return res.status(500).json({
-        erro: true,
-        mensagem: 'Erro ao buscar autor!',
-      });
-    }
+    return res.json({ erro: false, autor: req.user });
   },
 };
-
-
-
-
-
-
-
-

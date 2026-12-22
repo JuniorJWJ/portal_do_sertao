@@ -2,26 +2,15 @@ const db = require('../db/config');
 
 module.exports = {
   async get() {
-    try {
-      const res = await db.query('SELECT * FROM cidade');
-      return res.rows;
-    } catch (err) {
-      console.error('Error executing query', err.stack);
-      throw err;
-    }
+    const { rows } = await db.query('SELECT * FROM cidade ORDER BY nome');
+    return rows;
   },
-  async show(cidadeId) {
-    try {
-      const res = await db.query('SELECT * FROM cidade WHERE id = $1', [
-        cidadeId,
-      ]);
-      return res.rows.map((cidade) => ({
-        id: cidade.id,
-        nome: cidade.nome,
-      }));
-    } catch (err) {
-      console.error('Error executing query', err.stack);
-      throw err;
-    }
+
+  async show(id) {
+    const { rows } = await db.query(
+      'SELECT id, nome FROM cidade WHERE id = $1',
+      [id],
+    );
+    return rows;
   },
 };

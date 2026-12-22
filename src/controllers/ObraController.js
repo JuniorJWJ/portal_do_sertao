@@ -1,502 +1,121 @@
 const Obra = require('../model/Obra');
 const Autor = require('../model/Autor');
-const jwt = require('jsonwebtoken');
-const appApiUrl = (process.env.APP_API_URL || '').replace(/\/$/, '');
+const { fileUrl } = require('../config/multer');
 
-function getBearerToken(req) {
-  const authHeader = req.headers.authorization || '';
-  const [scheme, token] = authHeader.split(' ');
-  if (scheme !== 'Bearer' || !token) {
-    return null;
-  }
-  return token;
-}
+const fail = (res, status, mensagem) =>
+  res.status(status).json({ erro: true, mensagem });
+
+const isOwnerOrAdmin = (user, idAutor) =>
+  Boolean(user) && (user.adm === 1 || user.id === idAutor);
+
+const first = (files, field) => files?.[field]?.[0];
 
 module.exports = {
   async get(req, res) {
-    const obra = await Obra.get();
-    return res.json({ obra: obra });
+    return res.json({ obra: await Obra.get() });
   },
+
   async get_all(req, res) {
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
-    }
-
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      if (decodedToken.adm !== 1) {
-        return res.status(403).json({
-          error: true,
-          message: 'Acesso restrito a administradores.',
-        });
-      }
-
-      const obra = await Obra.getAll();
-      return res.json({ obra: obra });
-    } catch (error) {
-      return res.status(401).json({
-        error: true,
-        message: 'Token inválido!',
-      });
-    }
+    return res.json({ obra: await Obra.getAll() });
   },
+
   async create(req, res) {
-    let pdfUrl = '';
-    let audioUrl = '';
-
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
+    const b = req.body;
+    const pdf = first(req.files, 'file');
+    if (!String(b.nome || '').trim() || !b.select_genero_literario || !pdf) {
+      return fail(res, 400, 'Preencha todos os dados para completar o cadastro.');
     }
 
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    let idAutor = '';
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      const authenticatedAutorId = decodedToken.id;
-      const autor = await Autor.show(authenticatedAutorId);
-
-      if (!autor || autor.length === 0) {
-        return res.status(404).json({
-          error: true,
-          message: 'Nenhum autor encontrado!',
-        });
-      }
-
-      idAutor = autor[0].id;
-    } catch (error) {
-      return res.status(401).json({
-        error: true,
-        message: 'Token inválido!',
-      });
-    }
-
-    if (req.files) {
-      if (req.files.file && req.files.file.length > 0) {
-        if (process.env.STORAGE_TYPE === 's3') {
-          pdfUrl = req.files.file[0].location;
-        } else {
-          pdfUrl = `${appApiUrl}/pdf/${req.files.file[0].filename}`;
-        }
-      }
-
-      if (req.files.audioFile && req.files.audioFile.length > 0) {
-        if (process.env.STORAGE_TYPE === 's3') {
-          audioUrl = req.files.audioFile[0].location;
-        } else {
-          audioUrl = `${appApiUrl}/audios/${req.files.audioFile[0].filename}`;
-        }
-      }
-    }
-
-    if (!req.body.nome || !req.body.select_genero_literario || !pdfUrl) {
-      return res
-        .status(400)
-        .json({ msg: 'Preencha todos os dados para completar o cadastro.' });
+    // Admin pode cadastrar em nome de outro autor aprovado.
+    let idAutor = req.user.id;
+    if (req.user.adm === 1 && b.select_autor) {
+      const [alvo] = await Autor.show(b.select_autor);
+      if (!alvo) return fail(res, 404, 'Autor selecionado não encontrado.');
+      idAutor = alvo.id;
     }
 
     const obra = {
-      nome: req.body.nome,
+      nome: b.nome.trim(),
       id_autor: idAutor,
-      id_genero_literario: req.body.select_genero_literario,
-      endereco_pdf: pdfUrl,
-      endereco_video: req.body.endereco_video || null,
-      endereco_audio: audioUrl || null,
+      id_genero_literario: b.select_genero_literario,
+      endereco_pdf: fileUrl(pdf, 'pdf'),
+      endereco_audio: fileUrl(first(req.files, 'audioFile'), 'audios'),
+      endereco_video: (b.endereco_video || '').trim(),
     };
-
-    try {
-      await Obra.create(obra);
-      res.status(201).json({ msg: 'Obra registrada com sucesso!', obra });
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({ msg: 'Erro ao registrar a obra no sistema!' });
-    }
+    await Obra.create(obra);
+    return res.status(201).json({ mensagem: 'Obra registrada com sucesso!', obra });
   },
+
   async delete(req, res) {
-    const obraId = req.params.id;
-    if (!obraId) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
+    const [obra] = await Obra.show(req.params.id);
+    if (!obra) return fail(res, 404, 'Obra não encontrada!');
+    if (!isOwnerOrAdmin(req.user, obra.id_autor)) {
+      return fail(res, 403, 'Você não tem permissão para excluir esta obra!');
     }
 
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
-    }
-
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      const authenticatedAutorId = decodedToken.id;
-      const [authenticatedAutor] = await Autor.show(authenticatedAutorId);
-      const [obraToDelete] = await Obra.show(obraId);
-
-      if (!obraToDelete) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Obra não encontrada!',
-        });
-      }
-
-      if (!authenticatedAutor) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Autor autenticado não encontrado!',
-        });
-      }
-
-      if (
-        authenticatedAutor.id === obraToDelete.id_autor ||
-        authenticatedAutor.adm === 1
-      ) {
-        await Obra.delete(obraId);
-        return res.status(200).json({ msg: 'Obra excluída com sucesso!' });
-      }
-
-      return res.status(403).json({
-        error: true,
-        message: 'Você não tem permissão para excluir esta obra!',
-      });
-    } catch (error) {
-      console.error('Erro no processo de exclusao:', error);
-
-      if (error instanceof jwt.JsonWebTokenError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token inválido!' });
-      }
-      if (error instanceof jwt.TokenExpiredError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token expirado!' });
-      }
-
-      return res.status(500).json({
-        error: true,
-        message: 'Erro interno no servidor ao processar a exclusao',
-      });
-    }
+    await Obra.delete(obra.id);
+    return res.json({ mensagem: 'Obra excluída com sucesso!' });
   },
+
   async update(req, res) {
-    const obraId = req.params.id;
-
-    if (!obraId) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
+    const [atual] = await Obra.show(req.params.id);
+    if (!atual) return fail(res, 404, 'Obra a ser atualizada não encontrada!');
+    if (!isOwnerOrAdmin(req.user, atual.id_autor)) {
+      return fail(res, 403, 'Você não tem permissão para atualizar esta obra.');
     }
 
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
-    }
+    const b = req.body;
+    const isAdmin = req.user.adm === 1;
+    const pdf = first(req.files, 'file');
+    const audio = first(req.files, 'audioFile');
 
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      const authenticatedAutorId = decodedToken.id;
-
-      const [authenticatedAutor] = await Autor.show(authenticatedAutorId);
-      const [obraToUpdate] = await Obra.show(obraId);
-
-      if (!obraToUpdate) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Obra a ser atualizada não encontrada!',
-        });
-      }
-
-      if (!authenticatedAutor) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Autor autenticado não encontrado!',
-        });
-      }
-
-      if (
-        authenticatedAutor.id !== obraToUpdate.id_autor &&
-        authenticatedAutor.adm !== 1
-      ) {
-        return res.status(403).json({
-          error: true,
-          message: 'Você não tem permissão para atualizar esta obra.',
-        });
-      }
-
-      let pdfUrl = obraToUpdate.endereco_pdf;
-      let audioUrl = obraToUpdate.endereco_audio;
-
-      if (req.files) {
-        if (req.files.file && req.files.file.length > 0) {
-          pdfUrl =
-            process.env.STORAGE_TYPE === 's3'
-              ? req.files.file[0].location
-              : `${appApiUrl}/pdf/${req.files.file[0].filename}`;
-        }
-
-        if (req.files.audioFile && req.files.audioFile.length > 0) {
-          audioUrl =
-            process.env.STORAGE_TYPE === 's3'
-              ? req.files.audioFile[0].location
-              : `${appApiUrl}/audios/${req.files.audioFile[0].filename}`;
-        }
-      }
-
-      const updatedObra = {
-        nome: req.body.nome || obraToUpdate.nome,
-        id_autor:
-          authenticatedAutor.adm === 1 && req.body.select_autor
-            ? req.body.select_autor
-            : obraToUpdate.id_autor,
+    await Obra.update(
+      {
+        nome: (b.nome || atual.nome).trim(),
+        id_autor: isAdmin && b.select_autor ? b.select_autor : atual.id_autor,
         id_genero_literario:
-          req.body.select_genero_literario || obraToUpdate.id_genero_literario,
-        endereco_pdf: pdfUrl,
-        endereco_audio: audioUrl,
-        endereco_video: req.body.endereco_video || obraToUpdate.endereco_video,
-      };
-
-      await Obra.update(updatedObra, obraId);
-      return res.status(200).json({ msg: 'Obra atualizada com sucesso!' });
-    } catch (error) {
-      console.error('Erro no processo de atualização:', error);
-
-      if (error instanceof jwt.JsonWebTokenError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token inválido!' });
-      }
-      if (error instanceof jwt.TokenExpiredError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token expirado!' });
-      }
-
-      return res.status(500).json({
-        error: true,
-        message: 'Erro interno no servidor ao processar a atualização',
-      });
-    }
+          b.select_genero_literario || atual.id_genero_literario,
+        endereco_pdf: pdf ? fileUrl(pdf, 'pdf') : atual.endereco_pdf,
+        endereco_audio: audio ? fileUrl(audio, 'audios') : atual.endereco_audio,
+        endereco_video:
+          b.endereco_video !== undefined
+            ? b.endereco_video.trim()
+            : atual.endereco_video,
+        // Edição do próprio autor volta para a fila de aprovação; admin mantém.
+        aprovado: isAdmin ? atual.aprovado : 0,
+      },
+      atual.id,
+    );
+    return res.json({ mensagem: 'Obra atualizada com sucesso!' });
   },
+
   async approv(req, res) {
-    const obraId = req.params.id;
+    const [obra] = await Obra.show(req.params.id);
+    if (!obra) return fail(res, 404, 'Nenhuma obra encontrada para aprovação!');
 
-    if (!obraId) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
-    }
-
-    const token = getBearerToken(req);
-    if (!token) {
-      return res
-        .status(401)
-        .json({ error: true, message: 'Token não fornecido!' });
-    }
-
-    const jwtSecret = process.env.TOKEN_JWT;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        error: true,
-        message: 'Erro de configuração do servidor.',
-      });
-    }
-
-    try {
-      const decodedToken = jwt.verify(token, jwtSecret);
-      const authenticatedAutorId = decodedToken.id;
-
-      const [authenticatedAutor] = await Autor.show(authenticatedAutorId);
-
-      if (!authenticatedAutor) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Autor autenticado não encontrado!',
-        });
-      }
-
-      if (authenticatedAutor.adm !== 1) {
-        return res.status(403).json({
-          error: true,
-          message: 'Apenas administradores podem aprovar obras!',
-        });
-      }
-
-      const [obra] = await Obra.show(obraId);
-      if (!obra) {
-        return res.status(404).json({
-          erro: true,
-          mensagem: 'Nenhuma obra encontrada para aprovação!',
-        });
-      }
-
-      await Obra.approv(obraId);
-      return res.status(200).json({ msg: 'Obra aprovada com sucesso!' });
-    } catch (error) {
-      console.error('Erro no processo de aprovação:', error);
-
-      if (error instanceof jwt.JsonWebTokenError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token inválido!' });
-      }
-      if (error instanceof jwt.TokenExpiredError) {
-        return res
-          .status(401)
-          .json({ error: true, message: 'Token expirado!' });
-      }
-
-      return res.status(500).json({
-        error: true,
-        message: 'Erro interno no servidor ao processar a aprovação',
-      });
-    }
+    await Obra.approv(obra.id);
+    return res.json({ mensagem: 'Obra aprovada com sucesso!' });
   },
+
+  /** Pública para obras aprovadas; pendentes só para o dono ou admin. */
   async show(req, res) {
-    const obraId = req.params.id;
-
-    if (obraId === '' || obraId == undefined) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
+    const [obra] = await Obra.show(req.params.id);
+    if (!obra || (obra.aprovado !== 1 && !isOwnerOrAdmin(req.user, obra.id_autor))) {
+      return fail(res, 404, 'Nenhuma obra encontrada!');
     }
-    try {
-      const obra = await Obra.show(obraId);
-      // console.log(obra);
-
-      if (obra.length == 0) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Nenhuma obra encontrada!',
-        });
-      }
-
-      if (obra) {
-        return res.status(200).json({
-          erro: false,
-          obra,
-        });
-      }
-    } catch (error) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Erro ao buscar obra!',
-      });
-    }
+    return res.json({ erro: false, obra: [obra] });
   },
+
   async show_genero(req, res) {
-    const obraGenero = req.params.id;
-
-    if (obraGenero === '' || obraGenero == undefined) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
-    }
-    try {
-      const obra = await Obra.show_genero(obraGenero);
-      // console.log(obra);
-
-      if (obra.length == 0) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Nenhuma obra encontrada!',
-        });
-      }
-
-      if (obra) {
-        return res.status(200).json({
-          erro: false,
-          obra,
-        });
-      }
-    } catch (error) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Erro ao buscar obra!',
-      });
-    }
+    return res.json({ erro: false, obra: await Obra.show_genero(req.params.id) });
   },
+
+  /** Dono e admin veem também as obras pendentes. */
   async show_autor(req, res) {
-    const obraAutor = req.params.id;
-    // console.log(obraAutor);
-    if (obraAutor === '' || obraAutor == undefined) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Insira um ID correto!',
-      });
-    }
-    try {
-      const obra = await Obra.show_autor(obraAutor);
-      // console.log(obra);
-
-      if (obra.length == 0) {
-        return res.status(400).json({
-          erro: true,
-          mensagem: 'Nenhuma obra encontrada!',
-        });
-      }
-
-      if (obra) {
-        return res.status(200).json({
-          erro: false,
-          obra,
-        });
-      }
-    } catch (error) {
-      return res.status(400).json({
-        erro: true,
-        mensagem: 'Erro ao buscar obra!',
-      });
-    }
+    const all = isOwnerOrAdmin(req.user, req.params.id);
+    return res.json({
+      erro: false,
+      obra: await Obra.show_autor(req.params.id, all),
+    });
   },
 };
-
-//obra backup
-
-
-
-

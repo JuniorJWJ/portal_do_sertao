@@ -2,16 +2,9 @@ const Cidade = require('../model/Cidade');
 
 module.exports = {
   async get(req, res) {
-    const cidade = await Cidade.get();
-
-    //return res.render("index", {cidade: cidade})
-    return res.json({ cidade: cidade });
+    return res.json({ cidade: await Cidade.get() });
   },
   async show(req, res) {
-    const cidadeId = req.params.id;
-    const cidade = await Cidade.show(cidadeId);
-
-    //return res.render("index", {cidade: cidade})
-    return res.json({ cidade: cidade });
+    return res.json({ cidade: await Cidade.show(req.params.id) });
   },
 };

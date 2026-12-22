@@ -10,18 +10,18 @@ const appApiUrl = (process.env.APP_API_URL || 'http://localhost:3000').replace(
 const uploadsDir = path.resolve(__dirname, '..', '..', 'tmp', 'uploads');
 
 const cidades = [
-  [1, '?gua Fria'],
-  [2, 'Am?lia Rodrigues'],
+  [1, 'Água Fria'],
+  [2, 'Amélia Rodrigues'],
   [3, 'Anguera'],
-  [4, 'Ant?nio Cardoso'],
+  [4, 'Antônio Cardoso'],
   [5, 'Conceição da Feira'],
   [6, 'Conceição do Jacuípe'],
   [7, 'Coração de Maria'],
   [8, 'Feira de Santana'],
-  [9, 'Ipecaet?'],
-  [10, 'Irar?'],
-  [11, 'Santa B?rbara'],
-  [12, 'Santan?polis'],
+  [9, 'Ipecaetá'],
+  [10, 'Irará'],
+  [11, 'Santa Bárbara'],
+  [12, 'Santanópolis'],
   [13, 'Santo Estêvão'],
   [14, 'São Gonçalo dos Campos'],
   [15, 'Tanquinho'],
@@ -39,13 +39,13 @@ const generosLiterarios = [
   [7, 'Teatro'],
   [8, 'Romance'],
   [9, 'Infanto Juvenil'],
-  [10, 'Texto L?tero Musical'],
+  [10, 'Texto Lítero Musical'],
   [11, 'Poema'],
   [12, 'Ensaio'],
-  [13, 'Cr?nica Argumentativa'],
+  [13, 'Crônica Argumentativa'],
   [14, 'Cordel'],
   [15, 'Contos'],
-  [16, 'Cr?nica Literária'],
+  [16, 'Crônica Literária'],
 ];
 
 const autores = [
@@ -69,7 +69,7 @@ const autores = [
     nome: 'Maria do Sertão',
     profissao: 'Poeta',
     biografia:
-      'Autora de poemas sobre mem?ria, feira livre e caminhos do interior.',
+      'Autora de poemas sobre memória, feira livre e caminhos do interior.',
     email: 'maria@portal.local',
     genero: 'Feminino',
     cor_de_pele: 'Parda',
@@ -86,7 +86,7 @@ const autores = [
     nome: 'Joao Cordelista',
     profissao: 'Cordelista',
     biografia:
-      'Escritor popular dedicado a narrativas de humor, pol?tica e cotidiano.',
+      'Escritor popular dedicado a narrativas de humor, política e cotidiano.',
     email: 'joao@portal.local',
     genero: 'Masculino',
     cor_de_pele: 'Preta',
@@ -103,7 +103,7 @@ const autores = [
     nome: 'Ana Feira',
     profissao: 'Professora',
     biografia:
-      'Pesquisadora de literatura regional e cr?nicas de cidade pequena.',
+      'Pesquisadora de literatura regional e crônicas de cidade pequena.',
     email: 'ana@portal.local',
     genero: 'Feminino',
     cor_de_pele: 'Branca',
@@ -117,7 +117,7 @@ const autores = [
     },
   },
   {
-    nome: 'Carlos de Irar?',
+    nome: 'Carlos de Irará',
     profissao: 'Compositor',
     biografia:
       'Autor de textos litero-musicais inspirados por cantigas e relatos orais.',
@@ -140,32 +140,32 @@ const obras = [
     nome: 'Caminhos de Feira',
     autorEmail: 'maria@portal.local',
     generoId: 11,
-    resumo: 'Poemas curtos sobre mem?ria, feira livre e deslocamentos.',
+    resumo: 'Poemas curtos sobre memória, feira livre e deslocamentos.',
     enderecoVideo: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
   },
   {
     nome: 'A Feira Antes do Sol',
     autorEmail: 'maria@portal.local',
     generoId: 16,
-    resumo: 'Cr?nicas sobre trabalhadores que chegam antes da cidade acordar.',
+    resumo: 'Crônicas sobre trabalhadores que chegam antes da cidade acordar.',
     enderecoVideo: '',
   },
   {
     nome: 'O Romance do Licuri',
     autorEmail: 'joao@portal.local',
     generoId: 14,
-    resumo: 'Cordel bem-humorado sobre uma disputa por um p? de licuri.',
+    resumo: 'Cordel bem-humorado sobre uma disputa por um pé de licuri.',
     enderecoVideo: '',
   },
   {
-    nome: 'Sete Versos Para Irar?',
+    nome: 'Sete Versos Para Irará',
     autorEmail: 'joao@portal.local',
     generoId: 14,
-    resumo: 'Sete narrativas populares ambientadas nas ruas de Irar?.',
+    resumo: 'Sete narrativas populares ambientadas nas ruas de Irará.',
     enderecoVideo: '',
   },
   {
-    nome: 'Cr?nicas da Estrada',
+    nome: 'Crônicas da Estrada',
     autorEmail: 'ana@portal.local',
     generoId: 16,
     resumo: 'Relatos de viagens entre escolas, povoados e bibliotecas.',
@@ -175,7 +175,7 @@ const obras = [
     nome: 'Noite em Santo Estêvão',
     autorEmail: 'ana@portal.local',
     generoId: 3,
-    resumo: 'Suspense regional sobre uma carta esquecida em uma rodovi?ria.',
+    resumo: 'Suspense regional sobre uma carta esquecida em uma rodoviária.',
     enderecoVideo: '',
   },
   {
@@ -189,7 +189,7 @@ const obras = [
     nome: 'O Menino e a Sanfona',
     autorEmail: 'carlos@portal.local',
     generoId: 9,
-    resumo: 'Narrativa infanto juvenil sobre m?sica, fam?lia e descoberta.',
+    resumo: 'Narrativa infanto juvenil sobre música, família e descoberta.',
     enderecoVideo: '',
   },
 ];
@@ -235,7 +235,7 @@ function createAvatar(autor) {
 }
 
 function createGenericAvatar() {
-  const fileName = 'seed-autor-gen?rico.svg';
+  const fileName = 'seed-autor-genérico.svg';
   const filePath = path.join(uploadsDir, fileName);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320" role="img" aria-label="Autor">
   <rect width="320" height="320" rx="42" fill="#4b5563"/>
@@ -298,7 +298,7 @@ function createGenericPdf() {
   return createPdf(
     {
       nome: 'Obra de Teste',
-      resumo: 'Arquivo gen?rico para registros locais sem PDF v?lido.',
+      resumo: 'Arquivo genérico para registros locais sem PDF válido.',
     },
     { nome: 'Portal do Sertão' },
   );
@@ -519,7 +519,7 @@ async function seed() {
 
     await client.query('COMMIT');
 
-    console.log('Seed conclu?do com sucesso.');
+    console.log('Seed concluído com sucesso.');
     console.log('Login admin: admin@portal.local / 123456');
     console.log('Login autor: maria@portal.local / 123456');
     console.log(`Arquivos locais gerados em: ${uploadsDir}`);

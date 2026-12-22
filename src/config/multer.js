@@ -1,92 +1,72 @@
 const multer = require('multer');
 const path = require('path');
 const crypto = require('crypto');
-const aws = require('aws-sdk');
-const multerS3 = require('multer-s3');
 
-const storageTypes = {
-  local: multer.diskStorage({
-    destination: (req, file, cb) => {
-      cb(null, path.resolve(__dirname, '..', '..', 'tmp', 'uploads'));
-    },
-    filename: (req, file, cb) => {
-      crypto.randomBytes(16, (err, hash) => {
-        if (err) cb(err);
+const uploadsDir = path.resolve(__dirname, '..', '..', 'tmp', 'uploads');
+const appApiUrl = (process.env.APP_API_URL || '').replace(/\/$/, '');
 
-        file.key = `${hash.toString('hex')}-${file.originalname}`;
-        cb(null, file.key);
-      });
-    },
-  }),
-  s3: multerS3({
-    s3: new aws.S3({ region: 'us-west-2' }),
-    bucket: process.env.BUCKET_NAME,
-    contentType: multerS3.AUTO_CONTENT_TYPE,
-    acl: 'public-read',
-    key: (req, file, cb) => {
-      crypto.randomBytes(16, (err, hash) => {
-        if (err) cb(err);
-
-        const fileName = `${hash.toString('hex')}-${file.originalname}`;
-        cb(null, fileName);
-      });
-    },
-  }),
+// Tipo permitido por campo: a foto do autor e o PDF da obra chegam em `file`,
+// o áudio em `audioFile`. Extensão precisa bater com o MIME declarado.
+const ALLOWED = {
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/pjpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'image/gif': ['.gif'],
+  'application/pdf': ['.pdf'],
+  'audio/mpeg': ['.mp3'],
+  'audio/wav': ['.wav'],
+  'audio/x-wav': ['.wav'],
+  'audio/ogg': ['.ogg', '.oga'],
+  'audio/mp4': ['.m4a', '.mp4'],
 };
+
+function safeName(originalname) {
+  const base = path.basename(originalname).replace(/[^\w.\-]+/g, '_');
+  return `${crypto.randomBytes(16).toString('hex')}-${base}`;
+}
+
+function fileFilter(req, file, cb) {
+  const exts = ALLOWED[file.mimetype];
+  const ext = path.extname(file.originalname).toLowerCase();
+  const isAudio = file.mimetype.startsWith('audio/');
+  const fieldOk = file.fieldname === 'audioFile' ? isAudio : !isAudio;
+
+  if (exts && exts.includes(ext) && fieldOk) return cb(null, true);
+  const err = new Error('Tipo de arquivo não permitido.');
+  err.status = 400;
+  return cb(err);
+}
+
+function buildStorage() {
+  if (process.env.STORAGE_TYPE === 's3') {
+    const aws = require('aws-sdk');
+    const multerS3 = require('multer-s3');
+    require('./aws');
+    return multerS3({
+      s3: new aws.S3({ region: process.env.AWS_DEFAULT_REGION }),
+      bucket: process.env.BUCKET_NAME,
+      contentType: multerS3.AUTO_CONTENT_TYPE,
+      acl: 'public-read',
+      key: (req, file, cb) => cb(null, safeName(file.originalname)),
+    });
+  }
+
+  return multer.diskStorage({
+    destination: uploadsDir,
+    filename: (req, file, cb) => cb(null, safeName(file.originalname)),
+  });
+}
 
 module.exports = {
-  dest: path.resolve(__dirname, '..', '..', 'tmp', 'uploads'),
-  storage: storageTypes[process.env.STORAGE_TYPE],
-  limits: {
-    fileSize: 15 * 1024 * 1024, // 15MB máximo
-  },
-  fileFilter: (req, file, cb) => {
-    const allowedMimes = [
-      'image/jpeg',
-      'image/pjpeg',
-      'image/png',
-      'image/gif',
-      'application/pdf',
-      'audio/mpeg', // MP3
-      'audio/wav', // WAV
-      'audio/ogg', // OGG
-      'audio/mp4', // MP4
-    ];
-
-    if (allowedMimes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Invalid file type.'));
-    }
-  },
+  storage: buildStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter,
 };
 
-// Configuração para aceitar 2 arquivos
-module.exports.upload = multer({
-  storage: storageTypes[process.env.STORAGE_TYPE],
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB
-  },
-  fileFilter: (req, file, cb) => {
-    const allowedMimes = [
-      'image/jpeg',
-      'image/pjpeg',
-      'image/png',
-      'image/gif',
-      'application/pdf',
-      'audio/mpeg', // MP3
-      'audio/wav', // WAV
-      'audio/ogg', // OGG
-      'audio/mp4', // MP4
-    ];
-
-    if (allowedMimes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Invalid file type.'));
-    }
-  },
-}).fields([
-  { name: 'file', maxCount: 1 }, // Campo 'file' para imagens, PDFs etc.
-  { name: 'audiofile', maxCount: 1 }, // Campo 'audiofile' para arquivos de áudio
-]);
+/** URL pública de um arquivo enviado (`/images`, `/pdf` ou `/audios`). */
+module.exports.fileUrl = (file, folder) => {
+  if (!file) return '';
+  return process.env.STORAGE_TYPE === 's3'
+    ? file.location
+    : `${appApiUrl}/${folder}/${file.filename}`;
+};
